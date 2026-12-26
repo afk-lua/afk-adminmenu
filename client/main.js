@@ -45,7 +45,10 @@ function tuslar() {
 }
 Events.on("aam:init", (p) => { const y = parse(p), eski = JSON.stringify([I.keys, I.staff]); I = y; if (JSON.stringify([I.keys, I.staff]) !== eski) tuslar(); if (menu.hazir) menu.yolla("init", I); if (kat.hazir) kat.yolla("init", I); if (!I.staff) menuKapat(); });
 Events.on("aam:open", menuAc);
-Events.on("aam:res", (p) => { const d = parse(p); if (d.seq && menu.id >= 0) menu.yolla("res", d); else if (!d.ok) katman("toast", { tone: "bad", k: d.k, text: d.text }); });
+Events.on("aam:res", (p) => {
+  const d = parse(p); if (d.seq && menu.id >= 0) menu.yolla("res", d); else if (!d.ok) katman("toast", { tone: "bad", k: d.k, text: d.text });
+  if (d.seq && !d.ok && d.k === "e_tp" && !acik) katman("toast", { tone: "bad", k: d.k }); // isinlanma saniyeler surer: menu o arada kapandiysa sonuc ekranda soylenir
+});
 Events.on("aam:toast", (p) => katman("toast", parse(p)));
 Events.on("aam:big", (p) => katman("big", parse(p)));
 Events.on("aam:jail", (p) => katman("jail", parse(p)));
@@ -115,9 +118,12 @@ function ucus() {
       const i = (tus("w") ? 1 : 0) - (tus("s") ? 1 : 0), s = (tus("d") ? 1 : 0) - (tus("a") ? 1 : 0), u = (tus("space") ? 1 : 0) - (tus("ctrl") ? 1 : 0);
       h.x = Math.cos(y) * Math.cos(p) * i - Math.sin(y) * s; h.y = Math.sin(y) * Math.cos(p) * i + Math.cos(y) * s; h.z = Math.sin(p) * i + u;
     }
+    // baska bir script oyuncuyu isinladiysa (kurtarma, yanina cekme) ucus oradan surer, geri cekmez
+    const g = N.kon ? dene(() => LocalPlayer.getPosition(), null) : null;
+    if (g && Math.hypot(g.x - N.kon.x, g.y - N.kon.y, g.z - N.kon.z) > 500) { N.pos = { x: g.x, y: g.y, z: g.z }; N.v = { x: 0, y: 0, z: 0 }; }
     const b = Math.hypot(h.x, h.y, h.z) || 1, hiz = N.hiz * (tus("alt") ? N.a.slow : tus("shift") ? N.a.boost : 1), k = Math.min(1, dt * 14); // yumusak kalkis ve durus
     for (const e of ["x", "y", "z"]) { N.v[e] += (h[e] / b * hiz - N.v[e]) * k; N.pos[e] += N.v[e] * dt; }
-    tasi(N.pos); dene(() => LocalPlayer.setRotation(r.yaw));
+    tasi(N.pos); N.kon = { x: N.pos.x, y: N.pos.y, z: N.pos.z }; dene(() => LocalPlayer.setRotation(r.yaw));
     if (now - N.hud > 150) { N.hud = now; katman("noclip", { on: true, speed: Math.round(N.hiz / 100), x: Math.round(N.pos.x), y: Math.round(N.pos.y), z: Math.round(N.pos.z), key: I.keys.noclip }); }
   } catch (e) { console.warn("[afk-adminmenu] noclip: " + (e && e.message)); noclipKapat(); act("noclip", { on: false }); }
 }
@@ -128,7 +134,7 @@ function teker(y) {
 }
 Events.on("aam:noclip", (p) => { const d = parse(p); if (d.on) noclipAc(d); else noclipKapat(); });
 Events.on("aam:ncset", (p) => { if (N) Object.assign(N.a, parse(p)); });
-Events.on("aam:pos", (p) => { const d = parse(p); if (N) { N.pos = { x: Number(d.x), y: Number(d.y), z: Number(d.z) + 60 }; N.v = { x: 0, y: 0, z: 0 }; } });
+Events.on("aam:pos", (p) => { const d = parse(p); if (N) { N.pos = { x: Number(d.x), y: Number(d.y), z: Number(d.z) + 60 }; N.v = { x: 0, y: 0, z: 0 }; N.kon = null; } });
 
 // ---- izleme: hedefin etrafinda serbest donen kamera ----
 let S = null;
@@ -167,19 +173,23 @@ Events.on("aam:spec", (p) => { const d = parse(p); if (d.on) izleAc(d); else izl
 Events.on("aam:specpos", (p) => { if (S) S.pos = parse(p); });
 
 // ---- oyuncu isaretleri ----
-let E = null, espZaman = null;
+// Saniyede 20 kez hesaplanir. Ekran disindaki ve degismeyen kareler gonderilmez, uzaktaki oyuncuda kemik sorulmaz;
+// etiketin kaymasi katmanda CSS gecisiyle yumusar. Satir: [id, ad, can % (-1 yok), x, y, metre, gosterilen numara].
+let E = null, espZaman = null, espSon = "";
 Events.on("aam:esp", (p) => {
   const d = parse(p);
-  if (!d.on) { E = null; clearInterval(espZaman); espZaman = null; return katman("esp", { l: [] }); }
-  E = d.l; if (!espZaman) espZaman = setInterval(espCiz, 33);
+  if (!d.on) { E = null; clearInterval(espZaman); espZaman = null; espSon = ""; return katman("esp", { l: [] }); }
+  E = d.l; if (!espZaman) espZaman = setInterval(espCiz, 50);
 });
 function espCiz() {
-  if (!E) return; if (acik) return katman("esp", { l: [] }); const ben = S ? S.pos : N ? N.pos : dene(() => LocalPlayer.getPosition(), null); if (!ben) return;
-  const l = [];
-  for (const q of E) {
-    const b = dene(() => LocalPlayer.getBonePosition("head", q.id), null), k = b ? { x: b.x, y: b.y, z: b.z + 35 } : { x: q.x, y: q.y, z: q.z + 110 }, s = dene(() => Camera.worldToScreen(k), null);
-    if (s) l.push({ id: q.id, n: q.n, h: q.h, x: s.x, y: s.y, d: Math.round(Math.hypot(k.x - ben.x, k.y - ben.y, k.z - ben.z) / 100) });
+  if (!E) return;
+  const l = [], ben = acik ? null : S ? S.pos : N ? N.pos : dene(() => LocalPlayer.getPosition(), null);
+  if (ben) for (const q of E) {
+    const uzak = Math.hypot(q.x - ben.x, q.y - ben.y, q.z - ben.z), b = uzak < 6000 ? dene(() => LocalPlayer.getBonePosition("head", q.id), null) : null;
+    const k = b ? { x: b.x, y: b.y, z: b.z + 35 } : { x: q.x, y: q.y, z: q.z + 110 }, s = dene(() => Camera.worldToScreen(k), null);
+    if (s && s.x > -0.05 && s.x < 1.05 && s.y > -0.05 && s.y < 1.05) l.push([q.id, q.n, q.h == null ? -1 : Math.round(q.h * 100), Math.round(s.x * 4000) / 4000, Math.round(s.y * 4000) / 4000, Math.round(uzak / 100), q.no || q.id]);
   }
+  const j = JSON.stringify(l); if (j === espSon) return; espSon = j;
   katman("esp", { l });
 }
 

@@ -38,13 +38,21 @@
 
   // ---- sunucu ----
   function ce(n, d) { try { callEvent(n, JSON.stringify(d || {})); } catch (_) {} }
-  function bekle(id, sessiz) { return new Promise(function (ok) { var z = setTimeout(function () { if (wait[id]) wait[id]({ ok: false, k: "e_timeout" }); }, 15000); wait[id] = function (r) { clearTimeout(z); delete wait[id]; if (!r.ok) { if (!sessiz) bildir(T(r.k) + (r.text ? " " + r.text : ""), "bad"); ok(null); } else ok(r.data || {}); }; }); }
-  function act(a, v, t, sessiz) { var id = seq++, b = bekle(id, sessiz); ce("act", { seq: id, a: a, v: v || {}, t: t }); return b; }
-  function yap(a, v, t) { return act(a, v, t).then(function (r) { if (r) { bildir(T("done"), "ok"); tazele(); } return r; }); }
+  function bekle(id, sessiz, sure) { return new Promise(function (ok) { var z = setTimeout(function () { if (wait[id]) wait[id]({ ok: false, k: "e_timeout" }); }, sure || 15000); wait[id] = function (r) { clearTimeout(z); delete wait[id]; if (!r.ok) { if (!sessiz) bildir(T(r.k) + (r.text ? " " + r.text : ""), "bad"); ok(null); } else ok(r.data || {}); }; }); }
+  function act(a, v, t, sessiz) { var id = seq++, b = bekle(id, sessiz, TASI[a] && 95000); ce("act", { seq: id, a: a, v: v || {}, t: t }); return b; }
+  // isinlanma: basinca "tasiniyor"; "tamamlandi" ancak sunucu varisi dogrulayinca. Yoldayken ayni dugme yeni istek yollamaz (yeni istek suren yuklemeyi iptal ederdi)
+  var TASI = { goto: 1, bring: 1, sendback: 1, tp: 1, back: 1, tploc: 1, sendloc: 1, bringall: 1 }, yolda = {};
+  function tasi(k, f) {
+    if (yolda[k]) { bildir(T("tp_busy")); return Promise.resolve(null); } yolda[k] = true; bildir(T("tp_go"));
+    return f().then(function (r) { delete yolda[k]; if (r) { if (r.yolda) bildir(T("tp_busy")); else if (r.yerine) bildir(T("tp_new")); else if (r.kalan) bildir(T("tp_some", { n: r.kalan }), "bad"); else bildir(T("done"), "ok"); tazele(); } return r; });
+  }
+  function yap(a, v, t) { if (TASI[a]) return tasi(a + ":" + (t || "") + JSON.stringify(v || {}), function () { return act(a, v, t); }); return act(a, v, t).then(function (r) { if (r) { bildir(T("done"), "ok"); tazele(); } return r; }); }
   function tazele(yokla) { return act("snap", {}, undefined, true).then(function (r) { if (!r) return; var ilk = !S; S = r; nav(); if (sel && !oy(sel)) { sel = det = null; } if (!mesgul() && (ilk || !yokla || !/^(items|spells|spawn|settings)$/.test(page))) ciz(); }); } // gorselli sayfalar her yoklamada bastan cizilmez
   function mesgul() { var e = document.activeElement; return !!document.querySelector(".modal,.pop") || tutulan || (e && $("main").contains(e) && /INPUT|TEXTAREA|SELECT/.test(e.tagName)); }
   var tutulan = false; document.addEventListener("mousedown", function () { tutulan = true; }); document.addEventListener("mouseup", function () { setTimeout(function () { tutulan = false; }, 60); });
   function oy(id) { return S && S.players.filter(function (p) { return p.id === id; })[0]; }
+  function noOf(id) { var p = oy(id); return p ? (p.no || p.id) : id; } // ekrandaki numara
+  function noBul(n) { var p = S && S.players.filter(function (q) { return (q.no || q.id) === n; })[0]; return p ? p.id : -1; }
   function ben() { return (S && oy(S.me.id)) || {}; }
   function bildir(m, tone) { var e = h("div.note", { cls: tone }, m); $("notes").appendChild(e); setTimeout(function () { e.remove(); }, 3200); }
 
@@ -118,8 +126,9 @@
     var g = alanlar.map(function (a) {
       v[a[0]] = a[2]; var e;
       if (a[1] === "sure") e = h("div.seg", {}, SURE.filter(function (s) { return !a[3] || (s[1] && s[1] <= a[3]); }).map(function (s) { var b = h("button", { type: "button", cls: s[1] === a[2] ? "on" : "", on: { click: function () { v[a[0]] = s[1]; [].forEach.call(b.parentNode.children, function (q) { q.className = q === b ? "on" : ""; }); } } }, T(s[0])); return b; }));
+      else if (a[1] === "sec") { var adlar = {}; a[3].forEach(function (o) { adlar[o[0]] = o[1]; }); if (v[a[0]] == null) v[a[0]] = a[3].length ? a[3][0][0] : ""; e = acilir(a[3].map(function (o) { return o[0]; }), v[a[0]], function (x) { v[a[0]] = x; }, function (x) { return adlar[x] || x; }); }
       else { e = h(a[1] === "uzun" ? "textarea" : "input", { maxLength: 300, value: a[2] == null ? "" : a[2], type: a[1] === "sayi" ? "number" : "text", on: { input: function () { v[a[0]] = e.value; } } }); if (!ilk) ilk = e; }
-      return h("label.fl", {}, h("span", {}, T("f_" + a[0])), e);
+      return h("label.fl", {}, h("span", {}, a[4] || T("f_" + a[0])), e);
     });
     var form = h("form.dlg", { on: { submit: function (e) { e.preventDefault(); kapatModal(); f(v); } } }, h("h2", {}, baslik), alt && h("p", {}, alt), g, h("div.ft", {}, h("button.btn", { type: "button", on: { click: kapatModal } }, T("cancel")), h("button.btn.pri", { type: "submit", cls: tehlike ? "bad" : "" }, T("confirm"))));
     $("app").appendChild(h("div.modal", { on: { mousedown: function (e) { if (e.target.className === "modal") kapatModal(); } } }, form)); (ilk || form.querySelector("[type=submit]")).focus();
@@ -147,13 +156,13 @@
   function rozet(p) { return ["dead", "noclip", "god", "hidden", "frozen", "muted", "jailed"].filter(function (k) { return p[k]; }).map(function (k) { return h("em.tag", { cls: k }, T("t_" + k)); }); }
   function canBar(p) { return p.max ? h("div.hp", { title: p.hp + " / " + p.max }, h("i", { style: "width:" + Math.max(0, Math.min(100, p.hp / p.max * 100)) + "%" })) : h("div.hp"); }
 
-  var HANE = ["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"], BT = ["essential", "control", "force", "damage", "utility", "transfiguration", "curse", "custom", "other"];
+  var HANE = ["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"], BT = ["essential", "control", "force", "damage", "utility", "transfiguration", "curse", "mod", "custom", "other"];
   function havaAd(x) { return LANG.en["wt_" + x] ? T("wt_" + x) : guzel(x || "-"); }
   function kisi(o, f) { // oyuncu numarasi yazilir ya da listeden secilir; numara gecersizse kimseye verilmez
-    function ad(x) { var p = oy(+x); return p ? p.name + " #" + x : T("no_id"); }
-    var s = acilir(S.players.map(function (p) { return String(p.id); }), String(o.to), function (v) { o.to = +v; n.value = v; n.classList.remove("yok"); if (f) f(); }, ad);
-    var n = h("input.num.pid", { type: "number", min: 0, placeholder: "ID", title: T("player_id"), value: o.to < 0 ? "" : o.to, cls: oy(o.to) ? "" : "yok", on: { focus: function () { n.select(); } } });
-    n.addEventListener(f ? "change" : "input", function () { o.to = /^[0-9]+$/.test(n.value) ? +n.value : -1; n.classList.toggle("yok", !oy(o.to)); s.firstChild.textContent = ad(o.to); if (f) f(); });
+    function ad(x) { var p = oy(+x); return p ? p.name + " #" + noOf(+x) : T("no_id"); }
+    var s = acilir(S.players.map(function (p) { return String(p.id); }), String(o.to), function (v) { o.to = +v; n.value = noOf(+v); n.classList.remove("yok"); if (f) f(); }, ad);
+    var n = h("input.num.pid", { type: "number", min: 0, placeholder: "ID", title: T("player_id"), value: o.to < 0 ? "" : noOf(o.to), cls: oy(o.to) ? "" : "yok", on: { focus: function () { n.select(); } } });
+    n.addEventListener(f ? "change" : "input", function () { o.to = /^[0-9]+$/.test(n.value) ? noBul(+n.value) : -1; n.classList.toggle("yok", !oy(o.to)); s.firstChild.textContent = ad(o.to); if (f) f(); });
     return h("div.in", {}, h("span", {}, T("f_to")), n, s);
   }
   var P = {
@@ -162,13 +171,14 @@
       return h("div.page", {}, gucler(),
         h("div.stats", {}, [["online", S.players.length, "players"], ["staff_online", st.length, "staff"], ["open_reports", S.reports, "reports"], ["uptime", Math.floor(S.uptime / 3600) + T("u_h") + " " + Math.floor(S.uptime / 60) % 60 + T("u_m"), null]].map(function (x) { var g = x[2] && gor(x[2]); return h("div.stat", { cls: g ? "go" : "", on: { click: function () { if (g) git(x[2]); } } }, h("b", {}, x[1]), h("span", {}, T(x[0]))); })),
         h("div.cols", {},
-          kart("nearby", yak.map(function (p) { return h("div.mini", { on: { click: function () { sec(p.id); } } }, h("i.dia.s", { cls: p.house }, h("span", {}, p.id)), h("b", { lang: "en" }, p.name), rozet(p), h("small", {}, p.dist + " m")); }).concat(yak.length ? [] : bos("no_players"))),
+          kart("nearby", yak.map(function (p) { return h("div.mini", { on: { click: function () { sec(p.id); } } }, h("i.dia.s", { cls: p.house }, h("span", {}, noOf(p.id))), h("b", { lang: "en" }, p.name), rozet(p), h("small", {}, p.dist + " m")); }).concat(yak.length ? [] : bos("no_players"))),
           h("div", {}, kart("n_world", [h("div.now", {}, ik(havaIk(w.weather)), h("div", {}, h("b", {}, saat(w.time)), h("small", {}, havaAd(w.weather) + ", " + T("s_" + w.season)))), gok(w.time, can("world") ? function (v) { yap("world", { key: "time", value: v }); } : null)]),
             h("div.btns", {}, btn("heal_self", function () { yap("heal", {}, m.id); }, { perm: "heal" }), btn("back", function () { yap("back"); }, { perm: "teleport" }), btn("announce", duyuru, { perm: "announce" }), S.me.spec != null && btn("unspectate", function () { yap("unspectate"); }, { cls: "pri" })))));
     },
     players: function () {
-      var q = (cache.pq || "").toLowerCase(), l = S.players.filter(function (p) { return !q || (p.name + " " + p.nick + " " + p.id).toLowerCase().indexOf(q) >= 0; });
-      return h("div.split", {}, h("div.list", {}, arama("pq", "search_player"), h("div.scroll", {}, l.map(function (p) { return h("div.pl", { cls: p.id === sel ? "on" : "", on: { click: function () { sec(p.id); } } }, h("i.dia.s", { cls: p.house }, h("span", {}, p.id)), h("div", {}, h("b", { lang: "en" }, p.name), h("small", {}, (p.role ? rolAd(p.role) + ", " : "") + p.ping + " ms, " + p.dist + " m"), canBar(p)), h("div.tags", {}, rozet(p))); }), !l.length && bos("no_players"))), oyuncu());
+      var q = (cache.pq || "").toLowerCase(), sira = ls("psort") || "no", l = S.players.filter(function (p) { return !q || (p.name + " " + p.nick + " " + noOf(p.id)).toLowerCase().indexOf(q) >= 0; });
+      l.sort(function (a, b) { return sira === "name" ? String(a.name).localeCompare(String(b.name)) : sira === "dist" ? a.dist - b.dist : sira === "ping" ? b.ping - a.ping : noOf(a.id) - noOf(b.id); });
+      return h("div.split", {}, h("div.list", {}, arama("pq", "search_player"), secenek(["no", "name", "dist", "ping"], sira, function (v) { ls("psort", v); ciz(); }, function (x) { return T("sort_" + x); }), h("div.scroll", {}, l.map(function (p) { return h("div.pl", { cls: p.id === sel ? "on" : "", on: { click: function () { sec(p.id); } } }, h("i.dia.s", { cls: p.house }, h("span", {}, noOf(p.id))), h("div", {}, h("b", { lang: "en" }, p.name), h("small", {}, (p.role ? rolAd(p.role) + ", " : "") + p.ping + " ms, " + p.dist + " m"), canBar(p)), h("div.tags", {}, rozet(p))); }), !l.length && bos("no_players"))), oyuncu());
     },
     reports: function () {
       var l = cache.reports; if (!l) { yukle("reports"); return bos("loading"); }
@@ -176,16 +186,17 @@
     },
     self: function () {
       var m = ben(), n = S.nc;
-      return h("div.page", {}, gucler(), h("div.cols", {}, h("div", {}, ozellik(m), h("div.btns", {}, btn("heal_self", function () { yap("heal", {}, m.id); }, { perm: "heal" }), btn("look", function () { yap("look", {}, m.id); }, { perm: "heal" }))),
+      return h("div.page", {}, gucler(), h("div.cols", {}, h("div", {}, ozellik(m)),
         h("div", {}, can("server") && kart("nc_set", [satir(T("nc_effect"), T("nc_effect_d"), acilir(["", "Disillusionment", "InvisibilityPotion", "InvisibilityCharacter", "Outline", "Glow"], n.effect, function (v) { yap("ncset", { effect: v }); })), anahtar("nc_hide", "nc_hide_d", n.hide, function (v) { yap("ncset", { hide: v }); }), anahtar("nc_land", "nc_land_d", n.land, function (v) { yap("ncset", { land: v }); })]),
-          kart("nc_keys", h("dl.keys.kb", {}, [["W A S D", "k_move"], ["Space / Ctrl", "k_updown"], ["Shift / Alt", "k_fast"], ["k_wheel", "k_speed"], [(I.keys.noclip || "").toUpperCase(), "k_toggle"]].map(function (x) { return [h("dt", {}, T(x[0]).split(" / ").map(function (q) { return h("kbd", {}, q); })), h("dd", {}, T(x[1]))]; }))))));
+          kart("nc_keys", h("dl.keys.kb", {}, [["W A S D", "k_move"], ["Space / Ctrl", "k_updown"], ["Shift / Alt", "k_fast"], ["k_wheel", "k_speed"], [(I.keys.noclip || "").toUpperCase(), "k_toggle"]].map(function (x) { return [h("dt", {}, T(x[0]).split(" / ").map(function (q) { return h("kbd", {}, q); })), h("dd", {}, T(x[1]))]; }))),
+          h("div.btns", {}, btn("heal_self", function () { yap("heal", {}, m.id); }, { perm: "heal" }), btn("look", function () { yap("look", {}, m.id); }, { perm: "heal" })))));
     },
     teleport: function () {
       if (!cache.locs) { yukle("locs"); return bos("loading"); }
       var k = S.me.pos, q = (cache.lq || "").toLowerCase(), c = cache.xyz || (cache.xyz = { x: "", y: "", z: "" });
       return h("div.cols", {}, kart("places", [arama("lq", "search"), h("div.scroll.locs", {}, cache.locs.list.filter(function (x) { return !q || x.name.toLowerCase().indexOf(q) >= 0; }).map(function (x) { return h("div.mini", { on: { click: function () { yap("tploc", { id: x.id }); } } }, h("b", {}, x.name), h("small", {}, Math.round(Math.hypot(x.x - k.x, x.y - k.y, x.z - k.z) / 100) + " m"), can("locations") && h("button.ib", { title: T("delete"), on: { click: function (e) { e.stopPropagation(); sor(T("delete"), x.name, [], function () { yap("delloc", { id: x.id }).then(function (r) { if (r) cache.locs = r; ciz(); }); }, true); } } }, ik("x"))); }), !cache.locs.list.length && bos("no_places"))]),
         h("div", {}, kart("here", [h("code", {}, Math.round(k.x) + ", " + Math.round(k.y) + ", " + Math.round(k.z)), h("div.btns", {}, btn("copy", function () { kopya(Math.round(k.x) + ", " + Math.round(k.y) + ", " + Math.round(k.z)); }), btn("save_place", function () { sor(T("save_place"), "", [["name", "yazi"]], function (v) { yap("addloc", v).then(function (r) { if (r) cache.locs = r; ciz(); }); }); }, { perm: "locations" }), btn("set_jail", function () { yap("setjail"); }, { perm: "locations" }))]),
-          kart("go_to", [h("div.btns", {}, btn("to_waypoint", function () { var id = seq++; bekle(id).then(function (r) { if (r) bildir(T("done"), "ok"); }); ce("waypoint", { seq: id }); }, { cls: "pri" }), btn("back", function () { yap("back"); })), h("div.xyz", {}, ["x", "y", "z"].map(function (a) { var e = h("input", { placeholder: a.toUpperCase(), value: c[a], on: { input: function () { var p = e.value.split(/[,;\s]+/).filter(Boolean); if (p.length === 3) { c.x = p[0]; c.y = p[1]; c.z = p[2]; e.blur(); ciz(); } else c[a] = e.value; } } }); return e; }), btn("go", function () { yap("tp", c); }))])));
+          kart("go_to", [h("div.btns", {}, btn("to_waypoint", function () { tasi("isaret", function () { var id = seq++, b = bekle(id, false, 95000); ce("waypoint", { seq: id }); return b; }); }, { cls: "pri" }), btn("back", function () { yap("back"); })), h("div.xyz", {}, ["x", "y", "z"].map(function (a) { var e = h("input", { placeholder: a.toUpperCase(), value: c[a], on: { input: function () { var p = e.value.split(/[,;\s]+/).filter(Boolean); if (p.length === 3) { c.x = p[0]; c.y = p[1]; c.z = p[2]; e.blur(); ciz(); } else c[a] = e.value; } } }); return e; }), btn("go", function () { yap("tp", c); }))])));
     },
     world: function () {
       var w = S.world; function set(k) { return function (v) { yap("world", { key: k, value: v }); }; }
@@ -228,7 +239,7 @@
     staff: function () {
       var c = cache.staff; if (!c) { yukle("staff"); return bos("loading"); }
       var rl = [""].concat(c.roles.map(function (r) { return r.id; })); function ver(v) { yap("setrole", v).then(function () { yukle("staff"); }); }
-      return h("div.cols", {}, h("div", {}, kart("online_roles", S.players.filter(function (p) { return p.id !== S.me.id; }).map(function (p) { return satir(p.name, "#" + p.id, acilir(rl, p.role || "", function (v) { ver({ target: p.id, role: v }); }, rolAd)); }).concat(S.players.length < 2 ? bos("no_players") : [])), kart("team", c.list.map(function (x) { return satir(x.name, x.by + ", " + zaman(x.at), acilir(rl, x.role, function (v) { ver({ acc: x.acc, role: v }); }, rolAd)); }).concat(c.list.length ? [] : bos("no_team")))),
+      return h("div.cols", {}, h("div", {}, kart("online_roles", S.players.filter(function (p) { return p.id !== S.me.id; }).map(function (p) { return satir(p.name, "#" + noOf(p.id), acilir(rl, p.role || "", function (v) { ver({ target: p.id, role: v }); }, rolAd)); }).concat(S.players.length < 2 ? bos("no_players") : [])), kart("team", c.list.map(function (x) { return satir(x.name, x.by + ", " + zaman(x.at), acilir(rl, x.role, function (v) { ver({ acc: x.acc, role: v }); }, rolAd)); }).concat(c.list.length ? [] : bos("no_team")))),
         kart("role_perms", c.roles.map(function (r) { return h("div.role", {}, h("b", {}, rolAd(r.id)), h("p", {}, r.perms[0] === "*" ? T("all_perms") : r.perms.map(function (p) { return T("p_" + p); }).join(", "))); })));
     },
     logs: function () {
@@ -243,7 +254,11 @@
   function gor(id) { var s = SAYFA.filter(function (x) { return x[0] === id; })[0]; return !!s && can(s[1]); }
 
   function ozellik(p) {
-    var o = [can("fun") && satir(T("form"), "", acilir([""].concat(I.lists.forms), p.form, function (v) { yap("form", { value: v }, p.id); })), can("fun") && satir(T("skin"), "", acilir([""].concat(I.lists.skins), p.skin, function (v) { yap("skin", { value: v }, p.id); })), can("fun") && satir(T("scale"), "", kaydir(0.3, 3, 0.1, p.scale || 1, function (v) { return v.toFixed(1) + "x"; }, function (v) { yap("scale", { value: v }, p.id); })),
+    var renk = (I.lists.formColors || {})[p.form] || [];
+    var o = [can("fun") && satir(T("form"), "", acilir([""].concat(I.lists.forms), p.form, function (v) { yap("form", { value: v }, p.id); })),
+      can("fun") && p.form && renk.length > 1 && satir(T("form_color"), "", acilir(renk, p.formColor, function (v) { yap("form", { value: p.form, color: v, size: p.formSize }, p.id); })),
+      can("fun") && p.form && satir(T("form_size"), "", kaydir(0.3, 3, 0.1, p.formSize || 1, function (v) { return v.toFixed(1) + "x"; }, function (v) { yap("form", { value: p.form, color: p.formColor, size: v }, p.id); })),
+      can("fun") && satir(T("skin"), "", acilir([""].concat(I.lists.skins), p.skin, function (v) { yap("skin", { value: v }, p.id); })), can("fun") && satir(T("scale"), "", kaydir(0.3, 3, 0.1, p.scale || 1, function (v) { return v.toFixed(1) + "x"; }, function (v) { yap("scale", { value: v }, p.id); })),
       can("stats") && satir(T("house"), "", acilir(["Gryffindor", "Hufflepuff", "Ravenclaw", "Slytherin"], p.house, function (v) { yap("house", { value: v }, p.id); })), can("stats") && satir(T("damage"), "", kaydir(0, 10, 0.5, p.damage == null ? 1 : p.damage, function (v) { return v.toFixed(1) + "x"; }, function (v) { yap("damage", { value: v }, p.id); })), can("stats") && satir(T("broom"), "", kaydir(0.25, 3, 0.25, p.broom || 1, function (v) { return v + "x"; }, function (v) { yap("broom", { value: v }, p.id); })), can("stats") && satir(T("maxhp"), T("maxhp_d"), btn("change", function () { sor(T("maxhp"), p.name, [["value", "sayi", p.max || 0]], function (v) { yap("maxhp", v, p.id); }); }))].filter(Boolean);
     return o.length ? kart("attributes", o) : null;
   }
@@ -254,7 +269,7 @@
     if (detTab === "attributes") ic = [ozellik(p), can("bring") && kart("send_to", cache.locs ? h("div.btns", {}, cache.locs.list.map(function (x) { return btn("", function () { yap("sendloc", { id: x.id }, p.id); }, { raw: x.name }); }), !cache.locs.list.length && bos("no_places")) : (can("teleport") && yukle("locs"), bos("loading")))];
     else if (detTab === "record") ic = det ? [kart("info", h("dl.keys", {}, [["account", det.acc || "-"], ["nick", p.nick], ["area", det.area || "-"], ["first_seen", det.first ? zaman(det.first) : "-"], det.mute && ["t_muted", det.mute.reason + " (" + det.mute.by + (det.mute.until ? ", " + T("until", { t: zaman(det.mute.until) }) : "") + ")"], det.jail && ["t_jailed", det.jail.reason + " (" + det.jail.by + ", " + T("until", { t: zaman(det.jail.until) }) + ")"]].filter(Boolean).map(function (x) { return [h("dt", {}, T(x[0])), h("dd", {}, x[1])]; }))), kart("warnings", kayitlar("no_warnings", det.warns, "unwarn")), can("notes") && kart("notes", [btn("add_note", function () { sor(T("add_note"), p.name, [["text", "uzun"]], function (v) { yap("note", v, p.id).then(detay); }); }), kayitlar("no_notes", det.notes, "unnote")])] : bos("loading");
     else ic = ["move", "care", "order", "power"].map(function (g) { var b = PA.filter(function (a) { return a[2] === g && can(a[1]); }).map(function (a) { var ac = a[4] && p[a[4]]; return btn(ac && LANG.en["un" + a[0]] ? "un" + a[0] : a[0], function () { calistir(a, p); }, { cls: a[5], on: ac, off: p.id === S.me.id && /^(goto|bring|spectate|kick|ban)$/.test(a[0]) }); }); return b.length ? kart("g_" + g, h("div.grid4", {}, b)) : null; });
-    return h("div.detail", {}, h("header", {}, p.house && p.house !== "Unaffiliated" && h("i.crest", { cls: p.house }, p.house[0]), h("div", {}, h("h2", { lang: "en" }, p.name), h("small", {}, "#" + p.id + (p.role ? ", " + rolAd(p.role) : "") + (p.level ? ", " + T("level", { n: p.level }) : "") + (p.warns ? ", " + T("n_warns", { n: p.warns }) : "")), canBar(p)), h("div.tags", {}, rozet(p))), h("nav.tabs", {}, tabs.map(function (t) { return h("button", { cls: t === detTab ? "on" : "", on: { click: function () { detTab = t; ciz(); if (t === "record") detay(); } } }, T(t)); })), h("div.scroll", {}, ic));
+    return h("div.detail", {}, h("header", {}, p.house && p.house !== "Unaffiliated" && h("i.crest", { cls: p.house }, p.house[0]), h("div", {}, h("h2", { lang: "en" }, p.name), h("small", {}, "#" + noOf(p.id) + (p.role ? ", " + rolAd(p.role) : "") + (p.level ? ", " + T("level", { n: p.level }) : "") + (p.warns ? ", " + T("n_warns", { n: p.warns }) : "")), canBar(p)), h("div.tags", {}, rozet(p))), h("nav.tabs", {}, tabs.map(function (t) { return h("button", { cls: t === detTab ? "on" : "", on: { click: function () { detTab = t; ciz(); if (t === "record") detay(); } } }, T(t)); })), h("div.scroll", {}, ic));
   }
   function sec(id) { sel = id; det = null; git("players"); detay(); }
   function duyuruForm() {
@@ -281,18 +296,32 @@
   function kopya(t) { var e = h("textarea", { value: t }); document.body.appendChild(e); e.select(); try { document.execCommand("copy"); bildir(T("copied"), "ok"); } catch (_) {} e.remove(); }
 
   // ---- cizim ----
+  // ---- dis sekmeler: baska scriptlerin sunucudan gelen sayfalari (kartlar, satirlar, dugmeler) ----
+  var EX = [], exN = 0, exHazir = false; // exHazir: liste sunucudan geldi (gelene kadar hatirlanan dis sayfa unutulmaz)
+  function dis() { return EX.filter(function (x) { return x.id === page; })[0]; }
+  function disAl() { return act("ext", {}, undefined, true).then(function (r) { if (!r) return; var ilk = !exHazir; EX = r.pages || []; exHazir = true; nav(); if ((dis() || (ilk && !P[page])) && !mesgul()) ciz(); }); }
+  function disYap(pg, b, v) { for (var k in b.v || {}) v[k] = b.v[k]; act("extdo", { res: pg.res, a: b.a, v: v }).then(function (r) { if (!r) return; if (r.msg) bildir(r.msg, "ok"); EX = r.pages || EX; nav(); ciz(); }); }
+  var ALAN = { long: "uzun", number: "sayi", select: "sec", duration: "sure" }; // alan turlerinin Ingilizce adlari
+  function disBtn(pg, b) { return btn("", function () { if (b.ask || b.sure || b.confirm) sor(b.t, b.d || "", (b.ask || []).map(function (a) { a = a.slice(); a[1] = ALAN[a[1]] || a[1]; return a; }), function (v) { disYap(pg, b, v); }, b.bad); else disYap(pg, b, {}); }, { raw: b.t, cls: b.bad ? "bad" : "", on: b.on }); }
+  function disCiz(pg) {
+    return h("div.cols", {}, pg.cards.map(function (c) {
+      return kart(c.t, [c.d && h("p.d", {}, c.d), c.keys && h("dl.keys", {}, c.keys.map(function (x) { return [h("dt", {}, x[0]), h("dd", {}, String(x[1]))]; })), c.b && h("div.btns", {}, c.b.map(function (b) { return disBtn(pg, b); })),
+        (c.rows || []).map(function (r) { return h("div.row", {}, h("div", {}, h("b.tx", {}, r.k), r.d && h("small", {}, r.d)), r.b && h("div.btns", {}, r.b.map(function (b) { return disBtn(pg, b); }))); })], { cls: c.wide ? "wide" : "" });
+    }));
+  }
   var navImza = "";
   function nav() {
-    var m = ben(), im = JSON.stringify([page, lang, I.perms, I.role, I.icons, S && S.reports, m.name, m.house]); if (im === navImza) return; navImza = im;
+    var m = ben(), im = JSON.stringify([page, lang, I.perms, I.role, I.icons, S && S.reports, m.name, m.house, EX.map(function (x) { return x.id + x.t; })]); if (im === navImza) return; navImza = im;
     var n = $("nav"), kay = n.scrollTop; n.textContent = ""; $("who").textContent = rolAd(I.role); $("gq").placeholder = T("search_all"); $("ad").textContent = m.name || "Admin"; $("arma").textContent = (m.name || "A")[0]; $("arma").className = m.house || "";
     var bas = { players: "nav_people", self: "nav_tools", server: "nav_manage" }, bek = "";
     SAYFA.forEach(function (s) { if (bas[s[0]]) bek = bas[s[0]]; if (!can(s[1])) return; if (bek) { n.appendChild(h("h4", {}, T(bek))); bek = ""; } n.appendChild(h("button", { cls: s[0] === page ? "on" : "", on: { click: function () { git(s[0]); } } }, resim(NR[s[0]], function () { return ik(s[0]); }), h("span", {}, T("n_" + s[0])), s[0] === "reports" && S && S.reports > 0 && h("em", {}, S.reports))); });
+    var grup = ""; EX.forEach(function (x) { if (x.g && x.g !== grup) { grup = x.g; n.appendChild(h("h4", {}, grup)); } n.appendChild(h("button", { cls: x.id === page ? "on" : "", on: { click: function () { git(x.id); } } }, ik("custom"), h("span", {}, x.t), x.n > 0 && h("em", {}, x.n))); });
     n.scrollTop = kay;
   }
   function git(p) { kapatPop(); page = p; ls("page", p); ["reports", "bans", "staff", "logs", "locs"].forEach(function (k) { delete cache[k]; }); nav(); ciz(true); }
   function ciz(bastan) { // kaydirma yeri ve odak korunur
     if (!S) return; var m = $("main"), o = document.activeElement && document.activeElement.id, ss = [].map.call(m.querySelectorAll(".scroll,.page,.cols"), function (e) { return e.scrollTop; }), uc = o && /^q_/.test(o) ? document.activeElement.selectionStart : null;
-    $("title").textContent = T("n_" + page); m.textContent = ""; m.appendChild(P[page]());
+    var x = dis(), s = P[page] ? page : "home"; if (!x && !P[page] && exHazir) page = "home"; $("title").textContent = x ? x.t : T("n_" + s); m.textContent = ""; m.appendChild(x ? disCiz(x) : P[s]());
     if (!bastan) [].forEach.call(m.querySelectorAll(".scroll,.page,.cols"), function (e, i) { if (ss[i]) e.scrollTop = ss[i]; });
     if (uc != null && $(o)) { $(o).focus(); $(o).setSelectionRange(uc, uc); }
   }
@@ -302,7 +331,8 @@
   function sonuc() {
     var q = $("gq").value.trim().toLowerCase(), k = $("gr"); k.textContent = ""; k.hidden = !q; if (!q || !S) return; var l = [];
     SAYFA.forEach(function (s) { if (can(s[1])) l.push([T("n_" + s[0]), T("page"), function () { git(s[0]); }]); });
-    S.players.forEach(function (p) { l.push([p.name + " #" + p.id, T("player"), function () { sec(p.id); }]); });
+    EX.forEach(function (x) { l.push([x.t, T("page"), function () { git(x.id); }]); });
+    S.players.forEach(function (p) { l.push([p.name + " #" + noOf(p.id), T("player"), function () { sec(p.id); }]); });
     if (sel && oy(sel)) PA.forEach(function (a) { if (can(a[1])) l.push([T(a[0]), oy(sel).name, function () { calistir(a, oy(sel)); }]); });
     var m = ben(); [["noclip", "noclip", function () { yap("noclip", {}); }], ["god", "god", function () { yap("god", { on: !m.god }, m.id); }], ["hide", "invisible", function () { yap("hide", { on: !m.hidden }, m.id); }], ["heal_self", "heal", function () { yap("heal", {}, m.id); }], ["announce", "announce", duyuru]].forEach(function (x) { if (can(x[1])) l.push([T(x[0]), T("n_self"), x[2]]); });
     if (can("world")) I.lists.weathers.forEach(function (w) { l.push([havaAd(w), T("weather"), function () { yap("world", { key: "weather", value: w }); }]); });
@@ -321,9 +351,9 @@
     else if (e.key === "Escape") { e.preventDefault(); if (document.querySelector(".modal")) kapatModal(); else if (yaz) document.activeElement.blur(); else kapat(); }
     else if ((e.key === "/" && !yaz) || (e.key.toLowerCase() === "k" && e.ctrlKey)) { e.preventDefault(); $("gq").focus(); }
   });
-  window.addEventListener("init", function (e) { I = e.detail; I.lists = I.lists || {}; if (!LANG[lang]) lang = LANG[I.lang] ? I.lang : "en"; document.documentElement.lang = lang; gorunum(); if (!gor(page)) page = "home"; nav(); });
+  window.addEventListener("init", function (e) { I = e.detail; I.lists = I.lists || {}; if (!LANG[lang]) lang = LANG[I.lang] ? I.lang : "en"; document.documentElement.lang = lang; gorunum(); if (!gor(page) && !dis() && (exHazir || page.indexOf(":") < 0)) page = "home"; nav(); });
   window.addEventListener("res", function (e) { var r = e.detail; if (wait[r.seq]) wait[r.seq](r); });
-  window.addEventListener("open", function () { acik = true; $("app").classList.add("on"); tutulan = false; cache = { sp: cache.sp, it: cache.it, bu: cache.bu, du: cache.du }; tazele(); if (sel) detay(); clearInterval(poll); poll = setInterval(function () { if (acik) { tazele(true); if (page === "reports") yukle("reports"); } }, 2000); });
-  var sp = ls("page"); if (sp && P[sp]) page = sp;
+  window.addEventListener("open", function () { acik = true; $("app").classList.add("on"); tutulan = false; cache = { sp: cache.sp, it: cache.it, bu: cache.bu, du: cache.du }; tazele(); disAl(); if (sel) detay(); clearInterval(poll); poll = setInterval(function () { if (acik) { tazele(true); if (page === "reports") yukle("reports"); if (dis() && ++exN % 5 === 0) disAl(); } }, 2000); });
+  var sp = ls("page"); if (sp && (P[sp] || sp.indexOf(":") > 0)) page = sp; // "script:sayfa" bir dis sayfadir, listesi gelince cizilir
   gorunum(); ce("ready");
 })();
