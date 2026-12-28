@@ -7,6 +7,8 @@ module.exports = {
   commands: { menu: "adminmenu", report: "report" },
   owners: [],
   hmpAdminBridge: { "admin.ban": "owner", "admin.groups": "admin", "admin.kick": "moderator" },
+  // Kendi sayfasini ekleyen script adlari (README: "Pages from other scripts"). Names of resources that add their own pages.
+  extensions: [],
   roles: {
     helper: { level: 1, perms: ["view", "goto", "spectate", "message", "reports", "noclip", "esp"] },
     moderator: { level: 2, perms: ["view", "goto", "bring", "spectate", "message", "reports", "noclip", "esp", "freeze", "heal", "warn", "kick", "mute", "jail", "notes", "invisible", "teleport", "announce", "bans"] },

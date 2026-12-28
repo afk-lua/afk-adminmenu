@@ -18,12 +18,14 @@ It runs on its own: no other resource is required.
 - Heal, revive, private message, fix appearance
 - Freeze, warn, mute, jail, kill, kick, timed or permanent ban
 - God mode, invisibility, slap, ragdoll
-- Size (the camera adapts), 60+ animal forms, body effect, house, max health, damage, broom speed
+- Size (the camera adapts), 60+ animal forms with colour and size, body effect, house, max health, damage, broom speed
 - Warning history and private staff notes
-- Player markers with name, distance and health, visible through walls
+- Player markers with name, number, distance and health, visible through walls
+- Short player numbers (#1, #2, ...) instead of the long ids of recent ArcaneMP versions; sort the list by number, name, distance or ping
 
 **Teleport**
 - Saved places, map waypoint, coordinates, return to previous position
+- The menu waits until the player has really arrived, retries when the game refuses, and says so when it did not work
 
 **World**
 - Weather, time, time speed, season
@@ -64,10 +66,12 @@ It runs on its own: no other resource is required.
 
 ## Install
 
-1. Download `afk-adminmenu-1.1.1.zip` from [Releases](../../releases) and extract it into `resources/`. The folder must be named `afk-adminmenu`.
+1. Download `afk-adminmenu-1.2.0.zip` from [Releases](../../releases) and extract it into `resources/`. The folder must be named `afk-adminmenu`.
 2. Start the server and join it, then make yourself owner from the **server console**:
 
-       aam owner <player id or accountId>
+       aam owner <player number or accountId>
+
+   The player number is the one the menu and the markers show (#1, #2, ...). The game's own player id works too.
 
    `aam unowner <id>` removes it. Other staff are given roles in the menu (Staff page).
 
@@ -93,6 +97,7 @@ It runs on its own: no other resource is required.
 - `webhook`: optional Discord webhook. Staff actions and player names are sent there. Empty means off
 - `icons`: address the item, spell and creature images are loaded from. No images are included in this resource. Empty means simple symbols are shown
 - `hmpAdminBridge`: gives roles to existing hmp-admin staff (`admin.ban` becomes owner by default). Set it to `{}` to turn it off
+- `extensions`: names of resources that add their own pages to the menu (see below). Empty by default
 
 Bans, roles, warnings and notes are in `data/afk-adminmenu-state.json`, the action log in `data/afk-adminmenu-log.jsonl`. Do not share these files.
 
@@ -108,7 +113,46 @@ admin.isMuted(player);            // boolean
 await admin.role(player);
 await admin.can(player, "kick");
 admin.isNoclip(player);
+admin.setNoclip(player, false);   // turn no-clip on or off, returns the new state
+admin.teleporting(player);        // milliseconds since a menu teleport started, 0 when none is running
+await admin.run(staff, "heal", targetPlayerId, {});   // any menu action, with the same permission and rank checks
+admin.itemList();                 // [{ id, name }]
+admin.spellList();                // [{ id, name }]
 ```
+
+`admin.run` rejects with an error whose message is the text key (`e_perm`, `e_rank`, `e_value`, ...) when the action is not allowed.
+
+Events for other resources:
+
+```js
+Events.on("afk-adminmenu:noclip", (player, on) => {});            // before no-clip turns on or off
+Events.on("afk-adminmenu:spells", (player, spellIds, given) => {}); // after spells were given or taken
+```
+
+### Pages from other resources
+
+A resource can add pages to the menu. Add its name to `extensions` in `data/afk-adminmenu.json`, then export `adminPages` from it:
+
+```js
+Exports.register("adminPages", {
+  // optional: rank for this player ("helper", "moderator", ...), or "" for none. It never lowers a rank given in the menu.
+  role: (player) => "",
+  // pages this player may see, as JSON
+  pages: (player) => JSON.stringify([{
+    id: "shop", t: "Shop", g: "My server",          // g: heading in the side bar, n: number shown as a badge
+    cards: [{
+      t: "Stock", d: "Shown under the title", wide: false,
+      keys: [["Open orders", 3]],                    // label and value lines
+      b: [{ t: "Restock", a: "restock" }],           // buttons
+      rows: [{ k: "Wiggenweld Potion", d: "12 left", b: [{ t: "Add", a: "add", v: { item: "wig" }, ask: [["amount", "number", 5, null, "Amount"]] }] }],
+    }],
+  }]),
+  // a button was pressed: a is the button's action, value is JSON of its v plus the answers. Check the permission here as well.
+  act: (player, a, value) => JSON.stringify({ msg: "Restocked" }),
+});
+```
+
+Button fields: `t` text, `a` action, `v` fixed values, `bad: true` for a red button, `on: true` for a lit one, `confirm: true` to ask first, `d` text of that window, `ask` fields of that window as `[key, type, default, options, label]` with type `text`, `long`, `number` or `select` (options: `[[value, label], ...]`). After every action the pages are asked again, so the page shows the new state.
 
 Mute turns off voice by itself. For text chat, your chat resource must check `admin.isMuted(player)`.
 
@@ -123,10 +167,11 @@ The Cinzel font is under the SIL Open Font License (`ui/OFL-Cinzel.txt`).
 ArcaneMP için tek başına çalışan yönetim menüsü. Başka script gerektirmez.
 
 1. `afk-adminmenu` klasörünü `resources/` içine koy (klasör adını değiştirme), sunucuyu başlat.
-2. Oyuna gir, sonra **sunucu konsoluna** yaz: `aam owner <oyuncu numarası veya accountId>`
+2. Oyuna gir, sonra **sunucu konsoluna** yaz: `aam owner <oyuncu numarası veya accountId>` (numara, menüde ve işaretlerde görünen #1, #2... numarasıdır)
 3. Menü F6, noclip F7. Diğer yetkililere menüdeki Ekip sayfasından rütbe verilir.
 
 Dil, tuşlar, rütbeler ve noclip ayarları `data/afk-adminmenu.json` dosyasındadır. Değişiklikten sonra scripti yeniden başlat.
 Oyuncular `/report <mesaj>` ile yetkili çağırır. Susturma sesi kendisi kapatır; yazılı sohbet için sohbet scriptinin `admin.isMuted(player)` kontrolü yapması gerekir.
 `hmpAdminBridge`, hmp-admin yetkililerine otomatik rütbe verir; istemiyorsan `{}` yap.
+`extensions`, menüye kendi sayfasını ekleyen scriptlerin adlarıdır (yukarıda "Pages from other resources").
 `data/` içindeki kayıt dosyalarını paylaşma.

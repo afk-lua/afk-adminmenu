@@ -78,3 +78,6 @@ code{font:700 1.5rem Cinzel;user-select:text}.xyz{display:grid;grid-template-col
 .modal{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:rgba(0,0,0,.72)}.dlg{width:46rem;padding:2.2rem 2.6rem;--op:1}.dlg h2{font-size:1.8rem}.dlg p{margin-top:.3rem;color:var(--mute)}.dlg:after{content:"";position:absolute;left:2.6rem;right:2.6rem;top:0;height:2px;background:linear-gradient(90deg,var(--accent),transparent)}.fl{display:block;margin-top:1.3rem}.fl span{display:block;margin-bottom:.5rem;color:var(--mute)}.fl>input,.fl>textarea{width:100%}.ft{display:flex;justify-content:flex-end;gap:.7rem;margin-top:1.8rem}
 #notes{position:fixed;z-index:20;left:50%;bottom:1.2rem;transform:translateX(-50%);display:grid;gap:.4rem;justify-items:center;pointer-events:none}.note{padding:.7rem 2.2rem;color:var(--ink);background:url(img/cream.svg) center/100% 100% no-repeat;animation:in .15s}.note.bad{color:#fff;background-image:url(img/red.svg)}
 .num.pid{width:5rem;text-align:center}.num.pid.yok{color:#e8a39a;border-color:var(--bad)!important}
+.card.wide{grid-column:1/-1}
+.list .seg{flex:none;flex-wrap:nowrap;margin-bottom:.8rem}.list .seg button{min-height:2.3rem;padding:.2rem .5rem;font-size:.9rem}
+.fl>.sel{width:100%}
